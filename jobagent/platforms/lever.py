@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import sqlite3
 import urllib.error
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Iterator
@@ -66,7 +65,7 @@ class Lever(Platform):
                     posted_at=posted,
                 )
 
-    def apply(self, page: "Page", job: sqlite3.Row, answerer: Answerer, dry_run: bool) -> ApplyResult:
+    def apply(self, page: "Page", job: dict, answerer: Answerer, dry_run: bool) -> ApplyResult:
         page.goto(job["apply_url"] or job["url"], wait_until="domcontentloaded")
         page.wait_for_timeout(2500)
         if body_contains(page, ["no longer accepting", "posting is closed", "not found"]):

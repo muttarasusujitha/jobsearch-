@@ -6,12 +6,18 @@ A Python tool that finds jobs, applies to them for you, and tracks what happens 
 
 | Agent | What it does |
 |---|---|
-| Discovery | Collects openings from LinkedIn, Naukri, Wellfound, Amazon, and company career pages on Greenhouse, Lever, Ashby, Workday (Accenture, Salesforce, Adobe, Dell, Intel) and SuccessFactors (SAP, Wipro, HCLTech, EY) |
+| Discovery | Collects openings from LinkedIn, Naukri, Wellfound, Amazon, and company career pages on Greenhouse, Lever (including Paytm), Ashby, Workday (Accenture, Salesforce, Adobe, Dell, Intel) and SuccessFactors (SAP, Wipro, HCLTech, EY) |
 | Matcher | Scores each job 0–100 on title, skills, location and experience, and skips bad fits |
 | Applier | Fills and submits applications: LinkedIn Easy Apply, the Naukri apply button and chatbot, Wellfound, Greenhouse/Lever/Ashby forms, and the multi-page Workday flow |
 | Tracker | Reads your inbox over IMAP and moves each application through Applied → Viewed → Shortlisted → Interview → Offer / Rejected |
 
-The **dashboard** (Streamlit) shows the counts, a review queue, jobs that need your attention, application tracking with editable statuses, per-platform stats and an activity log. It also has buttons to run each agent.
+The **dashboard** is a React and Tailwind CSS app with separate pages for overview, openings, company openings, application tracking, job sources, and profile settings. Opening and company cards are clickable. The FastAPI backend continues to run the search agents and serve job data.
+
+## Services and resume based manual search
+
+The application runs locally as separate services: Streamlit serves the dashboard, FastAPI provides the backend API, agent commands run as worker processes, and MongoDB stores openings, application history, processed email IDs, and worker task state. The dashboard talks to the backend over HTTP; it does not access the database directly. `python -m jobagent dashboard` starts the API and dashboard together for local use.
+
+In **Profile & preferences**, upload a PDF, DOCX, or TXT resume. The backend extracts skills and likely job titles locally; review the suggestions, set target locations, and select job sources. The default experience target is jobs asking for 0–1 years. Connect LinkedIn or Naukri from **Job sources** by signing in manually in the browser window, then choose **Find new openings**. Indeed and Foundit open role-and-location searches; Instahyre and Cutshort open their job-search pages. The generated profile is manual-application-only: it finds and scores jobs, and you submit each application yourself.
 
 ## Setup (on your own computer)
 
@@ -23,18 +29,28 @@ python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\act
 pip install -r requirements.txt
 playwright install chromium
 
-python -m jobagent init            # creates config/profile.toml
-# edit config/profile.toml and copy your resume to config/resume.pdf
+# Install the JavaScript dashboard dependencies once.
+cd frontend
+npm install
+cd ..
 
-python -m jobagent login linkedin  # log in by hand once; the session is saved
-python -m jobagent login naukri
-python -m jobagent login wellfound
+# MongoDB must be running. The default connection is mongodb://127.0.0.1:27017.
+# To use another MongoDB server, set MONGODB_URI and optionally MONGODB_DATABASE.
 
-export JOBAGENT_EMAIL_PASSWORD="your-gmail-app-password"   # for email tracking
-python -m jobagent dashboard
+# Existing installs only: migrate the old data/jobagent.db; keeps that file unchanged.
+python -m jobagent migrate
+python -m jobagent init            # optional: creates config/profile.toml
+python -m jobagent dashboard       # starts the API and React dashboard at http://127.0.0.1:8501
 ```
 
-To see the dashboard before setting anything up, run `python -m jobagent demo`. It fills a separate `data-demo/` folder with sample jobs and opens the dashboard on it. Your real data isn't touched, and the agent buttons are disabled in demo mode.
+On Windows PowerShell, set a custom database URI with:
+
+```powershell
+$env:MONGODB_URI = "mongodb://127.0.0.1:27017"
+$env:MONGODB_DATABASE = "jobagent"
+```
+
+The resume setup flow saves a profile before live search. For existing installations, migrate first so the current jobs and status history appear in MongoDB. To see sample data, run `python -m jobagent demo`; it seeds the separate MongoDB database `jobagent_demo`, leaves your live database alone, and disables agent buttons.
 
 Greenhouse, Lever and Ashby don't need a login. Add the company board names to the config. For example, `https://job-boards.greenhouse.io/razorpay` has the token `razorpay`.
 
@@ -96,30 +112,40 @@ answer = "Yes"
 config/profile.example.toml   all settings: profile, preferences, limits, answers, platforms, email
 jobagent/
   cli.py                      commands (python -m jobagent ...)
-  config.py  db.py  models.py
+  api.py                      FastAPI backend service
+  config.py  db.py  models.py  migration.py
   matching.py                 scoring rules
   answers.py                  screening-question rules and the cover letter template
   browser.py                  Playwright sessions, CAPTCHA pause, generic form filler
   agents/                     discovery, matcher, applier, tracker
   platforms/                  one adapter per site
-dashboard/app.py              Streamlit dashboard
-data/                         SQLite database, browser profiles, agent.log (git-ignored)
+frontend/                     React, Vite, and Tailwind CSS interface
+dashboard/app.py              Legacy Streamlit dashboard
+data/                         browser profiles and agent.log (git-ignored)
+MongoDB                       jobagent database (jobs, events, email records, service tasks)
 ```
 
-## MNC coverage
+## Company coverage
 
-| Company | How it's covered |
-|---|---|
-| Accenture, Salesforce, Adobe, Dell, Intel | Workday adapter: found and applied to automatically (Intel's site name is unconfirmed) |
-| SAP Labs, Wipro, HCLTech, EY | SuccessFactors adapter: found automatically, applied to on a best-effort basis |
-| Amazon | Found and matched automatically. You apply by hand from "Needs attention" |
-| Google, Microsoft, Cisco, IBM, Oracle, Intuit, Infosys, TCS, Capgemini, Cognizant, Deloitte | No direct adapter yet. Covered through LinkedIn and Naukri. Set `easy_apply_only = false` under `[platforms.linkedin]` to also list their "apply on company site" jobs |
+New/confirmed direct feeds for this company list:
 
-`preferred_companies` in the config gives jobs at listed companies +10 score on every platform.
+| Company | Source | Application |
+|---|---|---|
+| Amazon | Amazon Jobs public search | Apply by hand from the job listing |
+| Zomato | SmartRecruiters public postings API | Apply by hand on the Zomato career page |
+| JPMorgan Chase | Oracle Candidate Experience job search | Apply by hand on the JPMorgan Chase career page |
+| Cisco, Accenture | Workday public job search | Manual-only profile; application is completed by you |
+| Paytm | Lever public postings API | Manual-only profile; application is completed by you |
+
+The existing profile also has Workday and SuccessFactors company site entries; each entry can be checked in `config/profile.toml`.
+
+Zepto, Blinkit, Flipkart, Myntra, UST, Capgemini, Cognizant, Wipro, IBM, Honeywell, TCS, Deloitte, HP, HCLTech, PayPal and BICS Global are included in `preferred_companies`. That gives matching jobs a higher score when they are found on LinkedIn or Naukri; it does not make those company career sites direct feeds. LinkedIn and Naukri require you to sign in from the dashboard before discovery can use them. `easy_apply_only = false` also lets LinkedIn discovery include jobs that send you to the employer's application page.
+
+The resume setup offers LinkedIn, Naukri, Amazon, Oracle, SmartRecruiters and Workday. Its default selection includes all six, so direct feeds and both job boards are searched after you save the profile. LinkedIn and Naukri still require your own login. The Explore tab also has one-click links to the official careers pages for every company in your list.
 
 ## Adding more sites
 
-Indeed, Foundit, Glassdoor, WorkIndia, Y Combinator (Work at a Startup), Hiring.cafe and Himalayas are not built yet. To add one, create `jobagent/platforms/<site>.py` with a `Platform` subclass that implements `discover()` and `apply()`. Use `naukri.py` or `linkedin.py` as a template, then register it in `platforms/__init__.py`.
+Indeed, Foundit, Instahyre and Cutshort open as external searches from Explore; their listings are not imported into the dashboard. Glassdoor, WorkIndia, Y Combinator (Work at a Startup), Hiring.cafe and Himalayas are not built yet. A new automatic feed needs an allowed and stable job-listings interface; add a `Platform` adapter only when one is available.
 
 ## When a site changes its layout
 

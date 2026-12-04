@@ -142,39 +142,75 @@ class Answerer:
              lambda q, m: self._money(q, "expected")),
             (re.compile(r"current (ctc|salary|compensation|pay)|present (ctc|salary)|last drawn", re.I),
              lambda q, m: self._money(q, "current")),
+            (re.compile(r"date of birth|\bdob\b|birth date", re.I),
+             lambda q, m: self.a.get("date_of_birth")),
+            (re.compile(r"criminal record|criminal histor|convict(?:ion|ed)?|felony|offen[cs]e", re.I),
+             lambda q, m: self.a.get("has_criminal_record")),
             (re.compile(r"years?\b.{0,40}?\b(experience|exp|worked|working)\b.{0,25}?\b(with|in|using|on)\s+(?P<skill>[\w#+.\- ]{1,40})", re.I),
              self._skill_years),
+            (re.compile(r"(?:how many|years?).{0,30}(?:internship|interned|intern experience)|(?:internship|interned).{0,30}(?:how many|years?)", re.I),
+             lambda q, m: self._number_or_text(q, self.a.get("internship_years"))),
             (re.compile(r"(total|overall|relevant|years of|how many years|work) .{0,20}experience|experience \(in years\)|years of experience", re.I),
              lambda q, m: self._number_or_text(q, self.prefs.get("experience_years"))),
-            (re.compile(r"sponsor|visa", re.I), lambda q, m: bool(self.a.get("requires_sponsorship", False))),
+            (re.compile(r"sponsor|visa", re.I), lambda q, m: self.a.get("requires_sponsorship")),
+            (re.compile(r"(?:indian|india).{0,20}citizen|citizen.{0,20}(?:india|indian)", re.I),
+             lambda q, m: self.a.get("indian_citizen")),
+            (re.compile(r"nationality|citizenship", re.I),
+             lambda q, m: self.a.get("citizenship")),
             (re.compile(r"authori[sz]ed|legally (eligible|allowed|permitted)|right to work|eligible to work", re.I),
-             lambda q, m: bool(self.a.get("authorized_to_work", True))),
-            (re.compile(r"relocat", re.I), lambda q, m: bool(self.a.get("willing_to_relocate", True))),
+             lambda q, m: self.a.get("authorized_to_work")),
+            (re.compile(r"(?:ever|previously|prior).{0,50}(?:work|employ).{0,50}(?:company|employer|organi[sz]ation)", re.I),
+             lambda q, m: self.a.get("previously_employed_by_employer")),
+            (re.compile(r"(?:ever|previously|prior).{0,50}(?:government|public sector|civil service).{0,50}(?:employ|work)|(?:government|public sector|civil service).{0,50}(?:ever|previously|prior).{0,50}(?:employ|work)", re.I),
+             lambda q, m: self.a.get("previous_government_employee")),
+            (re.compile(r"(?:family|relative|related).{0,60}(?:company|employer|organi[sz]ation).{0,60}(?:employ|work)|(?:family|relative).{0,60}(?:employ|work|staff|colleague|company|employer|organi[sz]ation)", re.I),
+             lambda q, m: self.a.get("family_employed_by_employer")),
+            (re.compile(r"(?:related|relationship).{0,50}(?:employee|staff|hiring|company|employer)", re.I),
+             lambda q, m: self.a.get("related_to_employee")),
+            (re.compile(r"marital status|married|unmarried|single", re.I),
+             lambda q, m: self.a.get("marital_status")),
+            (re.compile(r"night shift|day.?shift|rotat(?:ing|ional).{0,20}shift|shift work", re.I),
+             lambda q, m: self.a.get("willing_to_work_night_shift")),
+            (re.compile(r"relocat", re.I), lambda q, m: self.a.get("willing_to_relocate")),
             (re.compile(r"on-?site|in-?office|from (the )?office|hybrid|commute", re.I),
-             lambda q, m: bool(self.a.get("willing_to_work_onsite", True))),
+             lambda q, m: self.a.get("willing_to_work_onsite")),
             (re.compile(r"how did you (hear|find|learn)|source|referred by|where did you", re.I),
              lambda q, m: self.a.get("how_did_you_hear")),
             (re.compile(r"highest (level of )?(education|qualification|degree)|education level|degree", re.I),
              lambda q, m: self.a.get("highest_education")),
+            (re.compile(r"college|university|institution", re.I),
+             lambda q, m: self.a.get("college_name")),
+            (re.compile(r"field of study|major|branch|speciali[sz]ation|discipline", re.I),
+             lambda q, m: self.a.get("field_of_study")),
+            (re.compile(r"graduat(?:ion|ed)|pass(?:ing)?[ -]?out|completion year", re.I),
+             lambda q, m: self._number_or_text(q, self.a.get("graduation_year"))),
+            (re.compile(r"\b(?:cgpa|gpa|grade point|grade average)\b", re.I),
+             lambda q, m: self.a.get("gpa")),
+            (re.compile(r"backlog|arrear|pending subject|failed subject", re.I),
+             lambda q, m: self.a.get("has_backlogs")),
             (re.compile(r"current (company|employer|organi[sz]ation)|present employer|employer", re.I),
              lambda q, m: self.p.get("current_company")),
-            (re.compile(r"current (title|role|designation|position)|job title|designation", re.I),
+            (re.compile(r"current (title|role|designation|position)|your title|job title|designation", re.I),
              lambda q, m: self.p.get("current_title")),
             (re.compile(r"\b(city|location|where are you based|current location|address)\b", re.I),
              lambda q, m: self.p.get("city")),
             (re.compile(r"country", re.I), lambda q, m: self.p.get("country")),
-            (re.compile(r"privacy|consent|terms|acknowledge|i (certify|confirm|agree)|accurate", re.I),
-             lambda q, m: True),
+            (re.compile(r"privacy|consent|terms|agreement|acknowledge|i (certify|confirm|agree)|accurate", re.I),
+             lambda q, m: self.a.get("accept_terms_and_conditions")),
         ]
 
     # ---- helpers -------------------------------------------------------
     def _phone(self, q: Question) -> str | None:
         phone = str(self.p.get("phone", ""))
-        if q.kind == "select":  # country code dropdowns
-            return None
         if "country code" in q.label.lower():
+            if str(self.p.get("country", "")).strip().lower() == "india":
+                return "+91"
             m = re.match(r"\+\d{1,3}", phone)
-            return m.group() if m else None
+            if m:
+                return m.group()
+            return None
+        if q.kind == "select":
+            return None
         return phone
 
     def _number_or_text(self, q: Question, value: Any, suffix: str = "") -> Any:
@@ -225,6 +261,8 @@ class Answerer:
         """Return the value to type/select, 'yes'/'no' for checkboxes, or None if unknown."""
         label = re.sub(r"\s+", " ", q.label or "").strip()
         if not label:
+            return None
+        if re.search(r"\b(privacy|consent|terms?(?: and conditions)?|agreement|acknowledg(?:e|ment)|i (?:certify|confirm|agree)|authorize(?:d)? to (?:process|store|share))\b", label, re.I):
             return None
         value: Any = None
         for pattern, ans in self.custom:

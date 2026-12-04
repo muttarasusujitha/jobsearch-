@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import random
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from urllib.parse import urlencode
 
 from . import db
 
@@ -49,16 +49,29 @@ def _iso(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
-def seed(path: Path, n: int = 220, rng_seed: int = 7) -> None:
-    if path.exists():
-        path.unlink()
+def _demo_job_url(company: str, title: str, location: str) -> str:
+    """Return a useful destination for a sample job instead of a dead placeholder.
+
+    Demo records intentionally do not represent real vacancies.  A live search is
+    nevertheless much more helpful than linking every card to example.com.
+    """
+    query = f"{title} {company} jobs {location}"
+    return f"https://www.google.com/search?{urlencode({'q': query})}"
+
+
+def seed(n: int = 220, rng_seed: int = 7) -> None:
     rnd = random.Random(rng_seed)
-    conn = db.connect(path)
+    database = db.connect()
+    database.jobs.delete_many({})
+    database.events.delete_many({})
+    database.processed_emails.delete_many({})
+    database.counters.delete_many({})
     now = datetime.now(timezone.utc)
     for i in range(n):
         platform = rnd.choices(list(COMPANIES), weights=[5, 3, 2, 6, 4, 2, 1, 2])[0]
         company = rnd.choice(COMPANIES[platform])
         title = rnd.choice(TITLES)
+        location = rnd.choice(CITIES)
         found = now - timedelta(days=rnd.uniform(0, 30), hours=rnd.uniform(0, 12))
         hits = rnd.sample(SKILLS, rnd.randint(1, 4))
         score = round(min(100, 45 + len(hits) * 8 + rnd.uniform(0, 20)), 1)
@@ -96,17 +109,11 @@ def seed(path: Path, n: int = 220, rng_seed: int = 7) -> None:
         if final == "matched":
             score = max(score, 55)
 
-        cur = conn.execute(
-            """INSERT INTO jobs (platform, external_id, url, title, company, location, description, discovered_at,
-                                 score, match_reasons, status, status_updated_at, applied_at)
-               VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?)""",
-            (platform, f"demo-{i}", f"https://example.com/jobs/{i}", title, company, rnd.choice(CITIES),
-             _iso(found), score, reasons, final, _iso(events[-1][2]), _iso(applied_at) if applied_at else None),
-        )
-        job_id = cur.lastrowid
-        conn.executemany(
-            "INSERT INTO events (job_id, status, note, created_at) VALUES (?, ?, ?, ?)",
-            [(job_id, s, note, _iso(ts)) for s, note, ts in events],
-        )
-    conn.commit()
-    conn.close()
+        db.insert_job(database, {
+            "platform": platform, "external_id": f"demo-{i}",
+            "url": _demo_job_url(company, title, location), "apply_url": None,
+            "title": title, "company": company, "location": location, "description": "",
+            "posted_at": None, "discovered_at": _iso(found), "score": score,
+            "match_reasons": reasons, "status": final, "status_updated_at": _iso(events[-1][2]),
+            "applied_at": _iso(applied_at) if applied_at else None, "notes": "",
+        }, [(status, note, _iso(ts)) for status, note, ts in events])

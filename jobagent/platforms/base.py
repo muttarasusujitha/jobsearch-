@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sqlite3
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Iterator
 
@@ -35,12 +34,12 @@ class Platform(ABC):
     def discover(self, page: "Page | None") -> Iterator[JobPosting]:
         """Yield job postings. `page` is None when discovery_uses_browser is False."""
 
-    def fetch_description(self, page: "Page", job: sqlite3.Row) -> str | None:
+    def fetch_description(self, page: "Page", job: dict) -> str | None:
         """Return the full description if discovery only had a summary."""
         return None
 
     @abstractmethod
-    def apply(self, page: "Page", job: sqlite3.Row, answerer: Answerer, dry_run: bool) -> ApplyResult:
+    def apply(self, page: "Page", job: dict, answerer: Answerer, dry_run: bool) -> ApplyResult:
         """Submit an application. With dry_run=True, fill everything but don't submit."""
 
     def is_logged_in(self, page: "Page") -> bool:

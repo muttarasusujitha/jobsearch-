@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import logging
 import re
-import sqlite3
 from typing import TYPE_CHECKING, Iterator
 
 from ..answers import Answerer
@@ -46,7 +45,16 @@ class Wellfound(Platform):
         page.wait_for_timeout(3000)
         if captcha_present(page):
             wait_for_human(page, "Wellfound bot check", lambda: not captcha_present(page), self.headless)
-        return "login" not in page.url
+        if "login" in page.url.lower() or page.locator("input[type='password']:visible").count():
+            return False
+        if body_contains(page, ["sign in to continue", "log in to continue", "create an account to apply"]):
+            return False
+        # A public jobs page can render for guests too; only mark the account
+        # connected when the signed-in profile navigation is present.
+        return page.locator(
+            "a[href^='/u/']:visible, a[href*='/profile']:visible, "
+            "button[aria-label*='profile' i]:visible, [data-test*='user-avatar']:visible"
+        ).count() > 0
 
     def discover(self, page: "Page | None") -> Iterator[JobPosting]:
         assert page is not None
@@ -81,7 +89,7 @@ class Wellfound(Platform):
             if not click_first(page, ["button:has-text('Load more')", "button:has-text('Show more')"], 1500):
                 break
 
-    def fetch_description(self, page: "Page", job: sqlite3.Row) -> str | None:
+    def fetch_description(self, page: "Page", job: dict) -> str | None:
         page.goto(job["url"], wait_until="domcontentloaded")
         page.wait_for_timeout(3000)
         if captcha_present(page):
@@ -91,7 +99,7 @@ class Wellfound(Platform):
         except Exception:
             return None
 
-    def apply(self, page: "Page", job: sqlite3.Row, answerer: Answerer, dry_run: bool) -> ApplyResult:
+    def apply(self, page: "Page", job: dict, answerer: Answerer, dry_run: bool) -> ApplyResult:
         if job["url"] not in page.url:
             page.goto(job["url"], wait_until="domcontentloaded")
             page.wait_for_timeout(3000)

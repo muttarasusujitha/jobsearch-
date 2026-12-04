@@ -13,7 +13,8 @@ DATA_DIR = Path(os.environ.get("JOBAGENT_DATA_DIR", ROOT / "data"))
 CONFIG_DIR = ROOT / "config"
 DEFAULT_CONFIG = Path(os.environ.get("JOBAGENT_CONFIG", CONFIG_DIR / "profile.toml"))
 EXAMPLE_CONFIG = CONFIG_DIR / "profile.example.toml"
-DB_PATH = DATA_DIR / "jobagent.db"
+MONGODB_URI = os.environ.get("MONGODB_URI", "mongodb://127.0.0.1:27017")
+MONGODB_DATABASE = os.environ.get("MONGODB_DATABASE", "jobagent")
 
 REQUIRED_PERSONAL = ("first_name", "last_name", "email", "phone")
 
@@ -88,6 +89,17 @@ def load_settings(path: Path | str | None = None) -> Settings:
         raw = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"Invalid TOML in {path}: {exc}") from exc
+
+    # UI-managed preferences live in a small local override so saving settings
+    # never rewrites a hand-edited profile or its comments.
+    local_preferences = path.parent / "preferences.local.toml"
+    if local_preferences.exists():
+        try:
+            overlay = tomllib.loads(local_preferences.read_text(encoding="utf-8"))
+        except tomllib.TOMLDecodeError as exc:
+            raise ConfigError(f"Invalid TOML in {local_preferences}: {exc}") from exc
+        raw.setdefault("preferences", {}).update(overlay.get("preferences", {}))
+        raw.setdefault("platforms", {}).update(overlay.get("platforms", {}))
 
     settings = Settings(raw=raw, path=path)
     missing = [k for k in REQUIRED_PERSONAL if not settings.personal.get(k)]

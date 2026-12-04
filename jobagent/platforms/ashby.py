@@ -7,7 +7,6 @@ to [platforms.ashby] companies. No login is needed.
 from __future__ import annotations
 
 import logging
-import sqlite3
 import urllib.error
 from typing import TYPE_CHECKING, Iterator
 from urllib.parse import quote
@@ -70,7 +69,7 @@ class Ashby(Platform):
                     posted_at=j.get("publishedAt"),
                 )
 
-    def apply(self, page: "Page", job: sqlite3.Row, answerer: Answerer, dry_run: bool) -> ApplyResult:
+    def apply(self, page: "Page", job: dict, answerer: Answerer, dry_run: bool) -> ApplyResult:
         page.goto(job["apply_url"] or job["url"], wait_until="domcontentloaded")
         page.wait_for_timeout(3000)
         if body_contains(page, ["job not found", "no longer accepting", "this job is closed"]):

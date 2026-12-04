@@ -5,9 +5,12 @@ from __future__ import annotations
 import argparse
 import logging
 import shutil
+import socket
 import subprocess
 import sys
 import time
+from pathlib import Path
+from urllib.request import urlopen
 
 from . import db
 from .config import DATA_DIR, DEFAULT_CONFIG, EXAMPLE_CONFIG, ROOT, ConfigError, load_settings
@@ -28,7 +31,6 @@ def cmd_init(args: argparse.Namespace) -> None:
         print(f"{DEFAULT_CONFIG} already exists (use --force to overwrite).")
         return
     shutil.copy(EXAMPLE_CONFIG, DEFAULT_CONFIG)
-    db.connect().close()
     print(f"Created {DEFAULT_CONFIG}. Edit it, put your resume next to it, then log in to each site:")
     print("  python -m jobagent login linkedin")
 
@@ -44,13 +46,47 @@ def cmd_login(args: argparse.Namespace) -> None:
     if not urls:
         print(f"{args.platform} doesn't need a login.")
         return
-    with BrowserSession(adapter.profile, headless=False) as session:
-        page = session.new_page()
-        for url in urls:
-            page.goto(url)
-            input(f"Log in (or create an account) at {url} in the browser window, then press Enter here... ")
-        ok = adapter.is_logged_in(page)
-    print("Session saved." if ok else "Still not logged in. Try again.")
+    connections = db.connect().connections
+    site_results = []
+    try:
+        with BrowserSession(adapter.profile, headless=False) as session:
+            if session.context is None:
+                raise RuntimeError("Browser context did not start")
+            pages = []
+            for index, url in enumerate(urls):
+                page = session.new_page() if index == 0 else session.context.new_page()
+                page.goto(url)
+                pages.append((url, page))
+            input(f"Sign in to each of the {len(pages)} open site tab(s), then press Enter here... ")
+            for url, page in pages:
+                # Revisit the intended company before checking: a Google account
+                # page or another tenant must not count as this site's login.
+                page.goto(url)
+                verified = adapter.is_logged_in(page)
+                site_results.append({"url": url, "connected": verified, "checked_at": db.now_iso()})
+                print(f"{url}: {'verified' if verified else 'sign-in not confirmed'}")
+            ok = all(site["connected"] for site in site_results)
+        if not ok:
+            message = f"Sign-in to {args.platform} could not be confirmed. Check the browser window and try again."
+            connections.update_one({"platform": args.platform}, {"$set": {
+                "platform": args.platform, "connected": False, "error": message, "updated_at": db.now_iso(),
+                "sites": site_results, "verified_at": None,
+            }}, upsert=True)
+            print(message)
+            raise SystemExit(1)
+        connections.update_one({"platform": args.platform}, {"$set": {
+            "platform": args.platform, "connected": True, "verified_at": db.now_iso(), "error": "",
+            "sites": site_results,
+        }}, upsert=True)
+        print(f"{args.platform} sign-in confirmed. Session saved.")
+    except SystemExit:
+        raise
+    except Exception as exc:
+        connections.update_one({"platform": args.platform}, {"$set": {
+            "platform": args.platform, "connected": False, "error": str(exc), "updated_at": db.now_iso(),
+            "sites": site_results, "verified_at": None,
+        }}, upsert=True)
+        raise
 
 
 def cmd_discover(args: argparse.Namespace) -> None:
@@ -93,7 +129,6 @@ def cmd_run(args: argparse.Namespace) -> None:
             conn = db.connect()
             for row in db.jobs_with_status(conn, "matched"):
                 db.set_status(conn, row["id"], "approved", "Auto-approved (--auto-apply)")
-            conn.close()
         apply_step = ("apply", run_applications, dict(platforms=args.platform, headless=args.headless, dry_run=args.dry_run))
         steps = [
             # Apply to jobs already approved first, so a slow discovery round doesn't hold them back.
@@ -119,6 +154,19 @@ def cmd_status(args: argparse.Namespace) -> None:
         print(f"{status:16} {n}")
 
 
+def cmd_migrate(args: argparse.Namespace) -> None:
+    from .migration import migrate_sqlite
+
+    source = Path(args.source) if args.source else DATA_DIR / "jobagent.db"
+    try:
+        result = migrate_sqlite(source, db.connect())
+    except (FileNotFoundError, RuntimeError) as exc:
+        sys.exit(f"Migration failed: {exc}")
+    action = "Already migrated" if result["already_migrated"] else "Migrated"
+    print(f"{action} {result['jobs']} jobs, {result['events']} events, and {result['processed_emails']} processed emails from {source}.")
+    print("The original SQLite database was kept unchanged.")
+
+
 def _streamlit(env: dict[str, str] | None = None) -> None:
     # Run from the project folder so .streamlit/config.toml (the theme) is picked up.
     subprocess.run(
@@ -127,8 +175,79 @@ def _streamlit(env: dict[str, str] | None = None) -> None:
     )
 
 
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def _port_available(port: int) -> bool:
+    with socket.socket() as sock:
+        try:
+            sock.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
+def _wait_for_api(url: str, process: subprocess.Popen) -> None:
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError("Backend API stopped before becoming ready. Check MongoDB and agent.log.")
+        try:
+            with urlopen(f"{url}/api/v1/health", timeout=1) as response:
+                if response.status == 200:
+                    return
+        except Exception:
+            time.sleep(0.25)
+    raise RuntimeError("Backend API did not become ready. Check that MongoDB is running.")
+
+
+def _run_dashboard_stack(env: dict[str, str], dashboard_port: int | None = None) -> None:
+    """Run the HTTP API and React frontend as separate local services."""
+    api_port = _free_port()
+    api_url = f"http://127.0.0.1:{api_port}"
+    front_port = dashboard_port or 8501
+    if not _port_available(front_port):
+        if dashboard_port:
+            raise RuntimeError(f"Dashboard port {front_port} is already in use.")
+        front_port = _free_port()
+    frontend_origin = f"http://127.0.0.1:{front_port}"
+    env = dict(
+        env, JOBAGENT_API_URL=api_url, VITE_API_URL=api_url,
+        VITE_DEMO="1" if env.get("JOBAGENT_DEMO") == "1" else "0",
+        JOBAGENT_FRONTEND_ORIGINS=f"{frontend_origin},http://localhost:{front_port}",
+    )
+    env.setdefault("MONGODB_URI", "mongodb://127.0.0.1:27017")
+    api_process = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "jobagent.api:app", "--host", "127.0.0.1", "--port", str(api_port)],
+        cwd=ROOT, env=env,
+    )
+    try:
+        _wait_for_api(api_url, api_process)
+        print(f"Backend API: {api_url} · Database: MongoDB/{env.get('MONGODB_DATABASE', 'jobagent')}")
+        npm = shutil.which("npm.cmd") or shutil.which("npm")
+        if not npm:
+            raise RuntimeError("Node.js and npm are required for the React dashboard. Install Node.js, then run `npm install` in frontend/.")
+        print(f"Dashboard: {frontend_origin}")
+        if sys.platform == "win32":
+            command = ["cmd", "/c", npm, "run", "dev", "--", "--host", "127.0.0.1", "--port", str(front_port)]
+        else:
+            command = [npm, "run", "dev", "--", "--host", "127.0.0.1", "--port", str(front_port)]
+        subprocess.run(command, cwd=ROOT / "frontend", env=env, check=False)
+    finally:
+        api_process.terminate()
+        try:
+            api_process.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            api_process.kill()
+
+
 def cmd_dashboard(args: argparse.Namespace) -> None:
-    _streamlit()
+    import os
+
+    _run_dashboard_stack(dict(os.environ), args.port)
 
 
 def cmd_demo(args: argparse.Namespace) -> None:
@@ -137,10 +256,18 @@ def cmd_demo(args: argparse.Namespace) -> None:
     from .demo import seed
 
     demo_dir = ROOT / "data-demo"
-    seed(demo_dir / "jobagent.db")
-    print(f"Sample data written to {demo_dir}. Your real data in {DATA_DIR} is untouched.")
-    env = dict(os.environ, JOBAGENT_DATA_DIR=str(demo_dir), JOBAGENT_DEMO="1", JOBAGENT_CONFIG=str(EXAMPLE_CONFIG))
-    _streamlit(env)
+    db.configure(database_name="jobagent_demo")
+    seed()
+    print(f"Sample data written to MongoDB/jobagent_demo. Your real database is untouched.")
+    env = dict(os.environ, JOBAGENT_DATA_DIR=str(demo_dir), JOBAGENT_DEMO="1",
+               JOBAGENT_CONFIG=str(EXAMPLE_CONFIG), MONGODB_DATABASE="jobagent_demo")
+    _run_dashboard_stack(env, args.port)
+
+
+def cmd_api(args: argparse.Namespace) -> None:
+    import uvicorn
+
+    uvicorn.run("jobagent.api:app", host=args.host, port=args.port, reload=args.reload)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -190,11 +317,23 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("status", help="Show counts per status")
     s.set_defaults(func=cmd_status)
 
-    s = sub.add_parser("dashboard", help="Open the web dashboard")
+    s = sub.add_parser("migrate", help="Import the old SQLite database into MongoDB")
+    s.add_argument("--source", help="SQLite file (default: data/jobagent.db)")
+    s.set_defaults(func=cmd_migrate)
+
+    s = sub.add_parser("dashboard", help="Run the backend API and web dashboard services")
+    s.add_argument("--port", type=int, default=None, help="Streamlit port (default: 8501)")
     s.set_defaults(func=cmd_dashboard)
 
     s = sub.add_parser("demo", help="Open the dashboard with sample data (doesn't touch your real data)")
+    s.add_argument("--port", type=int, default=None, help="Streamlit port (default: 8501)")
     s.set_defaults(func=cmd_demo)
+
+    s = sub.add_parser("api", help="Run only the MongoDB-backed HTTP API service")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8000)
+    s.add_argument("--reload", action="store_true")
+    s.set_defaults(func=cmd_api)
     return p
 
 

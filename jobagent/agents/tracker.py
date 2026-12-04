@@ -12,7 +12,6 @@ import imaplib
 import logging
 import os
 import re
-import sqlite3
 from datetime import datetime, timedelta
 from email.header import decode_header, make_header
 from email.message import Message
@@ -63,13 +62,10 @@ def _norm_company(name: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9 ]", " ", name).split())
 
 
-def find_job(conn: sqlite3.Connection, subject: str, sender: str, body: str) -> sqlite3.Row | None:
+def find_job(database, subject: str, sender: str, body: str) -> dict | None:
     haystack = f"{subject} {sender} {body[:8000]}".lower()
-    candidates = conn.execute(
-        "SELECT * FROM jobs WHERE status IN ('applied','viewed','shortlisted','interview','needs_attention') "
-        "ORDER BY applied_at DESC"
-    ).fetchall()
-    best: tuple[int, sqlite3.Row] | None = None
+    candidates = db.find_job_candidates(database)
+    best: tuple[int, dict] | None = None
     for row in candidates:
         company = _norm_company(row["company"] or "")
         if len(company) < 3:
@@ -115,29 +111,25 @@ def _body(msg: Message) -> str:
     return clean_text(plain or html)
 
 
-def process_message(conn: sqlite3.Connection, message_id: str, subject: str, sender: str, body: str, received: str) -> str | None:
+def process_message(database, message_id: str, subject: str, sender: str, body: str, received: str) -> str | None:
     """Classify one email and update the matching job. Returns the new status, if any."""
-    if conn.execute("SELECT 1 FROM processed_emails WHERE message_id = ?", (message_id,)).fetchone():
+    if db.email_processed(database, message_id):
         return None
     status = classify(subject, body)
-    job = find_job(conn, subject, sender, body) if status else None
+    job = find_job(database, subject, sender, body) if status else None
     updated = None
     if job is not None and status:
         current = job["status"]
         if current == "needs_attention" and status in db.TRACKING_RANK:
             # You finished it by hand; the confirmation email proves it.
-            db.set_status(conn, job["id"], "applied", f"Email: {subject[:120]}")
+            db.set_status(database, job["id"], "applied", f"Email: {subject[:120]}")
             current = "applied"
             updated = "applied"
         if db.is_forward_move(current, status):
-            db.set_status(conn, job["id"], status, f"Email: {subject[:120]}")
+            db.set_status(database, job["id"], status, f"Email: {subject[:120]}")
             updated = status
-    conn.execute(
-        "INSERT OR IGNORE INTO processed_emails (message_id, job_id, classification, subject, sender, received_at, processed_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (message_id, job["id"] if job is not None else None, status, subject[:300], sender[:200], received, db.now_iso()),
-    )
-    conn.commit()
+    db.mark_email_processed(database, message_id, job["id"] if job is not None else None,
+                            status, subject, sender, received)
     return updated
 
 
@@ -150,7 +142,7 @@ def run_tracker(settings: Settings) -> dict[str, int]:
     if not password:
         raise RuntimeError(f"Set the {cfg.get('password_env', 'JOBAGENT_EMAIL_PASSWORD')} environment variable (an app password).")
 
-    conn = db.connect()
+    database = db.connect()
     stats: dict[str, int] = {"scanned": 0, "updated": 0}
     since = (datetime.now() - timedelta(days=int(cfg.get("lookback_days", 14)))).strftime("%d-%b-%Y")
 
@@ -175,7 +167,7 @@ def run_tracker(settings: Settings) -> dict[str, int]:
             except Exception:
                 received = ""
             stats["scanned"] += 1
-            new_status = process_message(conn, message_id, subject, sender, _body(msg), received)
+            new_status = process_message(database, message_id, subject, sender, _body(msg), received)
             if new_status:
                 stats["updated"] += 1
                 stats[new_status] = stats.get(new_status, 0) + 1
@@ -185,5 +177,4 @@ def run_tracker(settings: Settings) -> dict[str, int]:
             imap.logout()
         except Exception:
             pass
-        conn.close()
     return stats

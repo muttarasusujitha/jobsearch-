@@ -28,6 +28,7 @@ EXPERIENCE_PATTERNS = [
     re.compile(r"(\d{1,2})\s*\+\s*(?:years?|yrs?)", re.I),
     re.compile(r"(\d{1,2})\s*(?:years?|yrs?)\s*(?:of\s*)?(?:relevant\s*|professional\s*|industry\s*)?(?:experience|exp)", re.I),
 ]
+EXPERIENCE_RANGE = re.compile(r"(\d{1,2})\s*(?:-|\u2013|\u2014|to)\s*(\d{1,2})\s*\+?\s*(?:years?|yrs?)", re.I)
 
 
 @dataclass
@@ -78,6 +79,13 @@ def required_experience(text: str) -> int | None:
             if years <= 20:
                 found.append(years)
     return min(found) if found else None
+
+
+def experience_requirement_ceiling(text: str) -> int | None:
+    """Return the upper end of a stated experience range, or its single minimum."""
+    ranges = [int(match.group(2)) for match in EXPERIENCE_RANGE.finditer(text)]
+    ranges = [value for value in ranges if value <= 50]
+    return max(ranges) if ranges else required_experience(text)
 
 
 def location_matches(job_location: str, description: str, wanted: list[str]) -> bool:
@@ -158,6 +166,11 @@ def score_job(job: JobPosting, prefs: dict[str, Any]) -> MatchResult:
 
     my_years = prefs.get("experience_years")
     needed = required_experience(f"{title} {description}")
+    max_requested = prefs.get("max_required_experience_years")
+    if max_requested is not None:
+        ceiling = experience_requirement_ceiling(f"{title} {description}")
+        if ceiling is not None and ceiling > int(max_requested):
+            return MatchResult(round(score, 1), False, [f"Role asks up to {ceiling} years (target: {max_requested} or less)"])
     if my_years is None or needed is None:
         score += 10
     else:

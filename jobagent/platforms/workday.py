@@ -15,7 +15,6 @@ from __future__ import annotations
 import html
 import logging
 import re
-import sqlite3
 import urllib.error
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Iterator
@@ -37,15 +36,27 @@ PAGE_SIZE = 20
 LOCALE_RE = re.compile(r"^[a-z]{2}(-[A-Z]{2})?$")
 
 SEL = {
-    "apply": ["a[data-automation-id='adventureButton']", "button[data-automation-id='adventureButton']", "a:has-text('Apply')"],
+    "apply": [
+        "a[data-automation-id='adventureButton']", "button[data-automation-id='adventureButton']",
+        "button[data-automation-id='applyButton']", "a[data-automation-id='applyButton']",
+        "button[aria-label*='Apply' i]", "a:has-text('Apply')", "button:has-text('Apply')",
+    ],
     "use_last": ["a[data-automation-id='useMyLastApplication']", "button[data-automation-id='useMyLastApplication']"],
     "apply_manually": ["a[data-automation-id='applyManually']", "button[data-automation-id='applyManually']"],
     "sign_in_form": "[data-automation-id='signInContent'], [data-automation-id='signInSubmitButton'], [data-automation-id='createAccountLink']",
+    "account_password": "input[type='password'], input[data-automation-id*='password' i]",
     "flow_page": "[data-automation-id='applyFlowPage'], [data-automation-id='applyFlowContainer'], main",
     "next": [
         "button[data-automation-id='bottom-navigation-next-button']",
         "button[data-automation-id='pageFooterNextButton']",
+        "button[data-automation-id='bottom-navigation-next-button']",
+        "button[aria-label*='Continue' i]",
+        "button[aria-label*='Next' i]",
+        "button[aria-label*='Review' i]",
+        "button[aria-label*='Submit' i]",
         "button:has-text('Save and Continue')",
+        "button:has-text('Review')",
+        "button:has-text('Submit')",
         "button:has-text('Next')",
     ],
     "file_input": "input[data-automation-id='file-upload-input-ref'], input[type='file']",
@@ -90,7 +101,9 @@ def parse_site(entry: Any) -> WorkdaySite:
 
 class Workday(Platform):
     name = "workday"
-    profile = "workday"
+    # Use a fresh local browser store: the older `workday` profile is still
+    # locked by a Chrome session on this machine.
+    profile = "workday_jobagent_v2"
     discovery_uses_browser = False
 
     def sites(self) -> list[WorkdaySite]:
@@ -105,6 +118,30 @@ class Workday(Platform):
     def login_urls(self) -> list[str]:
         return [s.url for s in self.sites()]
 
+    def is_logged_in(self, page: "Page") -> bool:
+        """Require positive visible account evidence on a configured tenant."""
+        page.wait_for_timeout(2000)
+        current = urlparse(page.url)
+        if not any(
+            current.netloc == urlparse(site.url).netloc
+            and (current.path == urlparse(site.url).path
+                 or current.path.startswith(urlparse(site.url).path + "/")
+                 or current.path.startswith("/en-US" + urlparse(site.url).path))
+            for site in self.sites()
+        ):
+            return False
+        if captcha_present(page):
+            return False
+        if page.locator("input[type='password']:visible").count():
+            return False
+        # Candidate Home is also displayed to guests. It is not login proof.
+        indicators = page.locator(
+            "[data-automation-id='signOutButton']:visible, "
+            "[data-automation-id='signOut']:visible, "
+            "button:has-text('Sign Out'):visible, a:has-text('Sign Out'):visible"
+        )
+        return indicators.count() > 0
+
     def discover(self, page: "Page | None") -> Iterator[JobPosting]:
         roles = self.settings.preferences.get("roles", [])
         max_pages = int(self.config.get("max_pages", 3))
@@ -117,7 +154,7 @@ class Workday(Platform):
                 for page_no in range(max_pages):
                     payload = {"appliedFacets": {}, "limit": PAGE_SIZE, "offset": page_no * PAGE_SIZE, "searchText": role}
                     try:
-                        data = post_json(f"{site.api}/jobs", payload)
+                        data = post_json(f"{site.api}/jobs", payload, retries=1, timeout=12)
                     except urllib.error.HTTPError as exc:
                         log.warning("Workday %s: HTTP %s. Check the site URL.", site.url, exc.code)
                         break
@@ -140,6 +177,7 @@ class Workday(Platform):
                             continue
                         description = ""
                         posted = p.get("postedOn")
+                        info: dict[str, Any] = {}
                         if details < max_details:
                             details += 1
                             info = self._details(site, path)
@@ -154,6 +192,7 @@ class Workday(Platform):
                             location=p.get("locationsText", ""),
                             description=description,
                             posted_at=posted,
+                            application_deadline=info.get("endDate") or info.get("endDateTime"),
                         )
                     # Workday's offset loops back to the start past the end, so stop on repeats.
                     if not postings or new_on_page == 0 or (page_no + 1) * PAGE_SIZE >= (total or 0):
@@ -162,12 +201,12 @@ class Workday(Platform):
 
     def _details(self, site: WorkdaySite, path: str) -> dict[str, Any]:
         try:
-            return get_json(f"{site.api}{path}").get("jobPostingInfo") or {}
+            return get_json(f"{site.api}{path}", retries=1, timeout=12).get("jobPostingInfo") or {}
         except Exception as exc:
             log.debug("Workday detail %s failed: %s", path, exc)
             return {}
 
-    def fetch_description(self, page: "Page", job: sqlite3.Row) -> str | None:
+    def fetch_description(self, page: "Page", job: dict) -> str | None:
         for site in self.sites():
             if job["url"].startswith(site.url):
                 info = self._details(site, job["url"][len(site.url):])
@@ -180,7 +219,7 @@ class Workday(Platform):
             return False
         return any(page.locator(s).count() for s in SEL["next"])
 
-    def apply(self, page: "Page", job: sqlite3.Row, answerer: Answerer, dry_run: bool) -> ApplyResult:
+    def apply(self, page: "Page", job: dict, answerer: Answerer, dry_run: bool) -> ApplyResult:
         page.goto(job["url"], wait_until="domcontentloaded")
         page.wait_for_timeout(3500)
         if body_contains(page, ALREADY_TEXT):
@@ -204,6 +243,12 @@ class Workday(Platform):
                 timeout_s=240,
             ):
                 return ApplyResult("needs_attention", "Workday sign-in required. Run: python -m jobagent login workday")
+
+        if page.locator(SEL["account_password"]).count():
+            return ApplyResult(
+                "needs_attention",
+                "Workday account sign-in or account creation is required; password fields were not filled.",
+            )
 
         resume = self.settings.resume_path
         last_step = ""

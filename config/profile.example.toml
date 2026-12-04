@@ -24,6 +24,8 @@ roles = ["Backend Developer", "Python Developer", "Software Engineer", "Software
 # Use "Remote" to include remote jobs.
 locations = ["Bangalore", "Remote"]
 experience_years = 2
+# Maximum experience requested by a job; 1 includes fresher / 0-1 year roles.
+max_required_experience_years = 1
 # Every one of these must appear in the title or description.
 must_have_keywords = ["python"]
 # Each one found adds to the score.
@@ -37,7 +39,9 @@ exclude_companies = []
 preferred_companies = [
   "Google", "Microsoft", "Amazon", "Cisco", "Adobe", "IBM", "SAP", "Infosys", "Wipro",
   "Tata Consultancy", "TCS", "Accenture", "Oracle", "Dell", "Intel", "Intuit",
-  "Capgemini", "Cognizant", "Deloitte", "Salesforce",
+  "Capgemini", "Cognizant", "Deloitte", "Salesforce", "Zepto", "Zomato", "Blinkit",
+  "UST", "Flipkart", "Myntra", "Honeywell", "JPMorgan", "JPMorganChase", "JPMC", "JP Morgan",
+  "HP", "HP Inc.", "HCL", "HCLTech", "PayPal", "Paytm", "BICS Global",
 ]
 # true = skip jobs whose location doesn't match. false = just score them lower.
 strict_location = false
@@ -50,6 +54,7 @@ min_score = 50
 # true = matched jobs wait in the dashboard "Review queue" until you approve them.
 # false = matched jobs are applied to automatically.
 review_mode = true
+manual_apply_only = true
 daily_max = 25
 per_platform_daily_max = 10
 # Random wait between applications, in seconds.
@@ -102,7 +107,7 @@ Thanks for your time,
 {first_name} {last_name}"""
 
 [platforms]
-enabled = ["greenhouse", "lever", "ashby", "workday", "successfactors", "amazon", "linkedin", "naukri", "wellfound"]
+enabled = ["greenhouse", "lever", "ashby", "workday", "successfactors", "amazon", "oracle", "smartrecruiters", "linkedin", "naukri", "wellfound"]
 
 # Company career sites. To find which system a company uses, open its careers page,
 # click any job's Apply button and look at the address bar:
@@ -120,6 +125,7 @@ sites = [
   { url = "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site", company = "Salesforce" },
   { url = "https://adobe.wd5.myworkdayjobs.com/external_experienced", company = "Adobe" },
   { url = "https://dell.wd1.myworkdayjobs.com/External", company = "Dell Technologies" },
+  { url = "https://cisco.wd5.myworkdayjobs.com/Cisco_Careers", company = "Cisco" },
   # Intel's host (intel.wd1) is confirmed; the site name "External" is a guess.
   # If discovery warns about it, open Intel's careers page, click Apply and copy the URL.
   { url = "https://intel.wd1.myworkdayjobs.com/External", company = "Intel" },
@@ -127,7 +133,7 @@ sites = [
 # Pages of 20 results per role searched.
 max_pages = 3
 # Max job descriptions fetched per site per run (one request each).
-max_details_per_site = 60
+max_details_per_site = 10
 
 [platforms.successfactors]
 # Base URL of the company's careers site. Each site needs its own account:
@@ -139,30 +145,46 @@ sites = [
   { url = "https://careers.ey.com", company = "EY" },
 ]
 max_pages = 2
-max_details_per_site = 40
+max_details_per_site = 10
 
 [platforms.amazon]
 # Finds and matches Amazon jobs automatically; you apply by hand (link shown in
 # "Needs attention"), because Amazon applications often include an online assessment.
 max_pages = 2
 
+[platforms.smartrecruiters]
+# Public career board identifier from https://careers.smartrecruiters.com/<identifier>
+companies = [{ identifier = "Zomato1", company = "Zomato" }]
+max_pages = 2
+max_details_per_company = 40
+
+[platforms.oracle]
+# Public Oracle Candidate Experience career sites; applications remain manual.
+sites = [
+  { url = "https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/jobs", company = "JPMorgan Chase" },
+]
+max_pages = 3
+
 [platforms.ashby]
 # Names from URLs like https://jobs.ashbyhq.com/<name>
-companies = []
+companies = ["sycamore", "gainsight", "bolna", "sarvam", "ema", "avoca"]
 
 [platforms.greenhouse]
 # Board tokens from URLs like https://job-boards.greenhouse.io/<token>
-boards = ["razorpay", "postman", "groww"]
+boards = ["groww"]
 
 [platforms.lever]
 # Company slugs from URLs like https://jobs.lever.co/<slug>
-companies = ["cred", "meesho"]
+companies = ["cred", "meesho", "paytm"]
 
 [platforms.linkedin]
 # true = only Easy Apply jobs (applied automatically).
 # false = also find jobs that apply on the company's own site (Google, Microsoft, IBM,
 # TCS, Infosys...). Those go to "Needs attention" with the link so you can apply by hand.
-easy_apply_only = true
+easy_apply_only = false
+# Optional ordinary LinkedIn hiring posts are review-only and are not part of
+# Easy Apply automation. Keep this disabled unless you want to review them.
+include_hiring_posts = false
 # r86400 = past 24 hours, r604800 = past week
 posted_within = "r604800"
 max_pages = 2

@@ -15,7 +15,6 @@ from __future__ import annotations
 import html
 import logging
 import re
-import sqlite3
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Iterator
 from urllib.parse import urlencode, urljoin, urlparse
@@ -128,6 +127,19 @@ class SuccessFactors(Platform):
     def login_urls(self) -> list[str]:
         return [s.base for s in self.sites()]
 
+    def is_logged_in(self, page: "Page") -> bool:
+        page.wait_for_timeout(1500)
+        if captcha_present(page) or page.locator("input[type='password']:visible").count():
+            return False
+        if body_contains(page, ["sign in to your account", "log in to your account", "forgot your password"]):
+            return False
+        indicators = page.locator(
+            "a:has-text('Sign Out'):visible, a:has-text('Log Out'):visible, "
+            "button:has-text('Sign Out'):visible, button:has-text('Log Out'):visible, "
+            "a:has-text('My Applications'):visible, a:has-text('My Profile'):visible"
+        )
+        return indicators.count() > 0
+
     def discover(self, page: "Page | None") -> Iterator[JobPosting]:
         prefs = self.settings.preferences
         roles = prefs.get("roles", [])
@@ -145,7 +157,10 @@ class SuccessFactors(Platform):
                             params["locationsearch"] = loc
                         url = f"{site.base}/search/?{urlencode(params)}"
                         try:
-                            rows = parse_search_page(get_text(url), site.base)
+                            # Some company tenants stall at the edge for a long time.
+                            # Bound each request so one broken site cannot hold up
+                            # discovery from the remaining career pages.
+                            rows = parse_search_page(get_text(url, retries=0, timeout=12), site.base)
                         except Exception as exc:
                             log.warning("SuccessFactors %s search failed: %s", site.base, exc)
                             break
@@ -163,7 +178,7 @@ class SuccessFactors(Platform):
                             if details < max_details:
                                 details += 1
                                 try:
-                                    description = extract_description(get_text(r["url"]))
+                                    description = extract_description(get_text(r["url"], retries=0, timeout=12))
                                 except Exception as exc:
                                     log.debug("detail %s failed: %s", r["url"], exc)
                             yield JobPosting(
@@ -180,13 +195,13 @@ class SuccessFactors(Platform):
                             break
             log.info("SuccessFactors %s: %d jobs seen", site.company, len(seen))
 
-    def fetch_description(self, page: "Page", job: sqlite3.Row) -> str | None:
+    def fetch_description(self, page: "Page", job: dict) -> str | None:
         try:
             return extract_description(get_text(job["url"])) or None
         except Exception:
             return None
 
-    def apply(self, page: "Page", job: sqlite3.Row, answerer: Answerer, dry_run: bool) -> ApplyResult:
+    def apply(self, page: "Page", job: dict, answerer: Answerer, dry_run: bool) -> ApplyResult:
         page.goto(job["url"], wait_until="domcontentloaded")
         page.wait_for_timeout(3000)
         if body_contains(page, ["no longer available", "job has expired", "position has been filled"]):

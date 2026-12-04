@@ -11,6 +11,18 @@ from typing import Any
 USER_AGENT = "job-agent/0.1 (personal job search tool)"
 
 
+def _retry_pause(attempt: int, error: Exception) -> None:
+    """Respect provider rate limits; otherwise use a small exponential pause."""
+    if isinstance(error, urllib.error.HTTPError) and error.code == 429:
+        try:
+            delay = float(error.headers.get("Retry-After", ""))
+        except (TypeError, ValueError):
+            delay = 2 * (attempt + 1)
+        time.sleep(min(max(delay, 0), 30))
+        return
+    time.sleep(2 * (attempt + 1))
+
+
 def _request(req: urllib.request.Request, retries: int, timeout: int) -> Any:
     last_error: Exception | None = None
     for attempt in range(retries + 1):
@@ -23,7 +35,7 @@ def _request(req: urllib.request.Request, retries: int, timeout: int) -> Any:
             last_error = exc
         except (urllib.error.URLError, TimeoutError) as exc:
             last_error = exc
-        time.sleep(2 * (attempt + 1))
+        _retry_pause(attempt, last_error)
     assert last_error is not None
     raise last_error
 
@@ -43,7 +55,7 @@ def get_text(url: str, retries: int = 2, timeout: int = 30) -> str:
             last_error = exc
         except (urllib.error.URLError, TimeoutError) as exc:
             last_error = exc
-        time.sleep(2 * (attempt + 1))
+        _retry_pause(attempt, last_error)
     assert last_error is not None
     raise last_error
 

@@ -7,7 +7,6 @@ their careers page on Greenhouse. Add their board token in [platforms.greenhouse
 from __future__ import annotations
 
 import logging
-import sqlite3
 import urllib.error
 from typing import TYPE_CHECKING, Iterator
 
@@ -73,7 +72,7 @@ class Greenhouse(Platform):
                     posted_at=j.get("first_published") or j.get("updated_at"),
                 )
 
-    def apply(self, page: "Page", job: sqlite3.Row, answerer: Answerer, dry_run: bool) -> ApplyResult:
+    def apply(self, page: "Page", job: dict, answerer: Answerer, dry_run: bool) -> ApplyResult:
         page.goto(job["apply_url"] or job["url"], wait_until="domcontentloaded")
         page.wait_for_timeout(2500)
         if body_contains(page, ["no longer open", "job not found", "position has been filled"]):

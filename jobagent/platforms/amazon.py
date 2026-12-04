@@ -1,19 +1,17 @@
 """Amazon (amazon.jobs). Amazon runs its own careers site with a public JSON search.
 
-Discovery and matching are automatic. Applying is NOT automated: Amazon's application
-needs an Amazon Jobs account and often an online assessment, so matched jobs are put
-in "Needs attention" with the link for you to apply by hand. The email tracker still
-follows them once you click "I applied" in the dashboard.
+Discovery is public. Applications use the visible Amazon Jobs form; account
+sign-in, assessments, verification, or unanswered fields pause in "Needs attention".
 """
 
 from __future__ import annotations
 
 import logging
-import sqlite3
 from typing import TYPE_CHECKING, Iterator
 from urllib.parse import urlencode
 
 from ..answers import Answerer
+from ..browser import apply_public_form
 from ..http import get_json
 from ..models import ApplyResult, JobPosting
 from .base import Platform
@@ -31,7 +29,7 @@ class Amazon(Platform):
     name = "amazon"
     profile = "amazon"
     discovery_uses_browser = False
-    manual_apply = True
+    manual_apply = False
 
     def discover(self, page: "Page | None") -> Iterator[JobPosting]:
         prefs = self.settings.preferences
@@ -77,5 +75,20 @@ class Amazon(Platform):
                     if len(jobs) < PAGE_SIZE:
                         break
 
-    def apply(self, page: "Page", job: sqlite3.Row, answerer: Answerer, dry_run: bool) -> ApplyResult:
-        return ApplyResult("needs_attention", f"Apply by hand on amazon.jobs: {job['url']}")
+    def apply(self, page: "Page", job: dict, answerer: Answerer, dry_run: bool) -> ApplyResult:
+        return apply_public_form(
+            page, job, answerer, self.settings.resume_path,
+            source="Amazon Jobs", dry_run=dry_run, headless=self.headless,
+            start_selectors=[
+                "a:has-text('Apply now')", "button:has-text('Apply now')",
+                "button:has-text('Apply')", "a:has-text('Apply')",
+                "button:has-text('Start application')",
+            ],
+            submit_selectors=[
+                "button[type='submit']", "input[type='submit']",
+                "button:has-text('Submit application')", "button:has-text('Submit')",
+            ],
+            closed_phrases=["job is no longer available", "position has been filled", "job not found"],
+            login_phrases=["sign in to apply", "log in to apply", "create an account to apply", "sign in to continue"],
+            success_phrases=["application submitted", "thank you for applying", "application received", "application complete"],
+        )

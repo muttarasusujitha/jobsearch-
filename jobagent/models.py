@@ -14,7 +14,9 @@ class JobPosting:
     location: str = ""
     description: str = ""
     posted_at: str | None = None
+    application_deadline: str | None = None
     apply_url: str | None = None
+    source_kind: str = "job_listing"
 
 
 ApplyStatus = Literal["applied", "failed", "needs_attention", "dry_run"]

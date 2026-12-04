@@ -12,11 +12,14 @@ verification step appears, it waits for you to handle it in the visible browser
 from __future__ import annotations
 
 import logging
+import re
+import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from .answers import Answerer, Question
+from .models import ApplyResult
 from .config import DATA_DIR
 
 if TYPE_CHECKING:
@@ -61,15 +64,30 @@ class BrowserSession:
             ) from exc
         self.profile_dir.mkdir(parents=True, exist_ok=True)
         self._pw = sync_playwright().start()
-        context = self._pw.chromium.launch_persistent_context(
-            str(self.profile_dir),
-            headless=self.headless,
-            slow_mo=self.slow_mo,
-            viewport={"width": 1366, "height": 900},
-        )
-        context.set_default_timeout(15000)
-        self.context = context
-        return self
+        try:
+            context = self._pw.chromium.launch_persistent_context(
+                str(self.profile_dir),
+                channel="chrome" if sys.platform == "win32" else None,
+                headless=self.headless,
+                slow_mo=self.slow_mo,
+                viewport={"width": 1366, "height": 900},
+                args=["--disable-quic"],
+            )
+            context.set_default_timeout(15000)
+            self.context = context
+            return self
+        except Exception:
+            # launch_persistent_context may fail before __exit__ can run. Stop
+            # its dispatcher now so later platforms don't inherit a live loop.
+            try:
+                if self.context:
+                    self.context.close()
+            finally:
+                self.context = None
+                if self._pw:
+                    self._pw.stop()
+                self._pw = None
+            raise
 
     def new_page(self) -> "Page":
         assert self.context is not None
@@ -360,7 +378,16 @@ def fill_form(
 
     for f in fields:
         kind, label, required = f["kind"], f.get("label", ""), f.get("required", False)
-        if f.get("value"):
+        if re.search(r"\b(privacy|consent|terms?(?: and conditions)?|agreement|acknowledg(?:e|ment)|i (?:certify|confirm|agree)|authorize(?:d)? to (?:process|store|share))\b", label, re.I):
+            value = str(f.get("value") or "").strip().lower()
+            if required or value in {"yes", "true", "checked"}:
+                unanswered.append(f"Consent needs your review: {label or 'application consent'}")
+            continue
+        # Some job sites prefill broken placeholder strings such as "undefined".
+        # Treat those as empty so required personal details are corrected.
+        value = str(f.get("value") or "").strip().lower()
+        name_field = bool(re.search(r"^(first|given|last|family|surname)\s*name", label, re.I))
+        if value and value not in {"undefined", "null", "none", "nan"} and not name_field:
             continue  # already filled (platforms often prefill from your profile)
 
         try:
@@ -424,3 +451,64 @@ def fill_form(
             if required:
                 unanswered.append(label)
     return unanswered
+
+
+def apply_public_form(
+    page: "Page | None",
+    job: dict[str, Any],
+    answerer: Answerer,
+    resume_path: Path | None,
+    *,
+    source: str,
+    dry_run: bool,
+    headless: bool,
+    start_selectors: list[str],
+    submit_selectors: list[str],
+    closed_phrases: list[str],
+    login_phrases: list[str],
+    success_phrases: list[str],
+) -> ApplyResult:
+    """Fill a public ATS form, submit only if answerable, and report verified outcomes."""
+    if page is None:
+        return ApplyResult("needs_attention", "Browser page unavailable")
+
+    target = job.get("apply_url") or job.get("url")
+    if not target:
+        return ApplyResult("failed", "Application URL missing")
+    page.goto(target, wait_until="domcontentloaded")
+    page.wait_for_timeout(2500)
+    if body_contains(page, closed_phrases):
+        return ApplyResult("failed", "Job is closed")
+
+    fields = page.locator("input:not([type='hidden']), textarea, select").count()
+    if not fields:
+        if not click_first(page, start_selectors, timeout=2500):
+            return ApplyResult("needs_attention", "Application form not found")
+        page.wait_for_timeout(1800)
+
+    if body_contains(page, login_phrases) and page.locator("input[type='password']").count():
+        return ApplyResult("needs_attention", f"Sign in to {source} in the browser, then retry")
+
+    unanswered = fill_form(page, page, answerer, resume_path)
+    if unanswered:
+        return ApplyResult("needs_attention", "Unanswered: " + "; ".join(unanswered[:8]))
+    if dry_run:
+        return ApplyResult("dry_run", "Application form filled, not submitted")
+    if captcha_present(page):
+        return ApplyResult("needs_attention", "CAPTCHA or bot verification required before submission")
+    if not click_first(page, submit_selectors, timeout=2500):
+        return ApplyResult("needs_attention", "Application submit button not found")
+    page.wait_for_timeout(4000)
+
+    def done() -> bool:
+        return body_contains(page, success_phrases) or "confirmation" in page.url.lower()
+
+    if done():
+        return ApplyResult("applied", f"{source} confirmed the application")
+    if captcha_present(page):
+        if wait_for_human(page, f"{source} requires verification. Complete it in the browser window.", done, headless):
+            return ApplyResult("applied", "Completed after manual verification")
+        return ApplyResult("needs_attention", "CAPTCHA or bot verification required")
+    errors = page.locator("[class*='error' i]:visible, [aria-invalid='true']").all_inner_texts()[:5]
+    details = "; ".join(error.strip() for error in errors if error.strip())
+    return ApplyResult("needs_attention", "Submission not confirmed" + (f". {details}" if details else "."))
