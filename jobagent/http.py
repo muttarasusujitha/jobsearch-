@@ -48,16 +48,26 @@ def get_text(url: str, retries: int = 2, timeout: int = 30) -> str:
     raise last_error
 
 
-def get_json(url: str, retries: int = 2, timeout: int = 30) -> Any:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+def get_json(url: str, retries: int = 2, timeout: int = 30, headers: dict[str, str] | None = None) -> Any:
+    request_headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    request_headers.update(headers or {})
+    req = urllib.request.Request(url, headers=request_headers)
     return _request(req, retries, timeout)
 
 
-def post_json(url: str, payload: dict[str, Any], retries: int = 2, timeout: int = 30) -> Any:
+def post_json(
+    url: str,
+    payload: dict[str, Any],
+    retries: int = 2,
+    timeout: int = 30,
+    headers: dict[str, str] | None = None,
+) -> Any:
+    request_headers = {"User-Agent": USER_AGENT, "Accept": "application/json", "Content-Type": "application/json"}
+    request_headers.update(headers or {})
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
         method="POST",
-        headers={"User-Agent": USER_AGENT, "Accept": "application/json", "Content-Type": "application/json"},
+        headers=request_headers,
     )
     return _request(req, retries, timeout)

@@ -2,7 +2,7 @@
 # startups service). Add or remove names freely; the city is only a label.
 #
 # You don't need to know which careers system a company uses: the finder checks
-# Greenhouse, Lever and Ashby automatically. Companies that only hire through their
+# Greenhouse, Lever, Ashby, and SmartRecruiters automatically. Companies that only hire through their
 # own website or LinkedIn won't be found here, but their LinkedIn/Naukri jobs are.
 #
 # The finder also checks every company it sees in Bangalore/Hyderabad job postings,
@@ -28,5 +28,5 @@ hyderabad = [
 # [[startup]]
 # name = "Example Startup"
 # city = "Bangalore"
-# ats = "lever"          # greenhouse | lever | ashby
+# ats = "lever"          # greenhouse | lever | ashby | smartrecruiters
 # slug = "example-careers"

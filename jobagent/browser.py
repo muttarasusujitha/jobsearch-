@@ -12,6 +12,7 @@ verification step appears, it waits for you to handle it in the visible browser
 from __future__ import annotations
 
 import logging
+import os
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
@@ -61,11 +62,20 @@ class BrowserSession:
             ) from exc
         self.profile_dir.mkdir(parents=True, exist_ok=True)
         self._pw = sync_playwright().start()
+        executable_path = os.environ.get("JOBAGENT_BROWSER_EXECUTABLE") or None
+        if not executable_path:
+            edge_candidates = [
+                Path(os.environ.get("PROGRAMFILES(X86)", "")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+                Path(os.environ.get("PROGRAMFILES", "")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+                Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+            ]
+            executable_path = next((str(candidate) for candidate in edge_candidates if candidate.is_file()), None)
         context = self._pw.chromium.launch_persistent_context(
             str(self.profile_dir),
             headless=self.headless,
             slow_mo=self.slow_mo,
             viewport={"width": 1366, "height": 900},
+            executable_path=executable_path,
         )
         context.set_default_timeout(15000)
         self.context = context

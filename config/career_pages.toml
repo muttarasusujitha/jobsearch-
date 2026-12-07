@@ -1,0 +1,134 @@
+# Official career pages users requested. Automated job feeds are configured in
+# config/profile.toml where the employer's public ATS source is supported.
+[[company]]
+name = "TCS"
+url = "https://ibegin.tcsapps.com/candidate/next/"
+ats = "TCS"
+[[company]]
+name = "Infosys"
+url = "https://www.infosys.com/careers/"
+ats = "Custom"
+[[company]]
+name = "Wipro"
+url = "https://careers.wipro.com/"
+ats = "SuccessFactors"
+[[company]]
+name = "Accenture"
+url = "https://www.accenture.com/in-en/careers"
+ats = "Workday"
+[[company]]
+name = "Cognizant"
+url = "https://careers.cognizant.com/"
+ats = "Workday"
+[[company]]
+name = "HCLTech"
+url = "https://www.hcltech.com/careers"
+ats = "SuccessFactors"
+[[company]]
+name = "Capgemini"
+url = "https://www.capgemini.com/careers/"
+ats = "SuccessFactors"
+[[company]]
+name = "Tech Mahindra"
+url = "https://careers.techmahindra.com/"
+ats = "Custom"
+[[company]]
+name = "LTIMindtree"
+url = "https://www.ltimindtree.com/careers/"
+ats = "Custom"
+[[company]]
+name = "NTT DATA"
+url = "https://careers.nttdata.com/"
+ats = "Workday"
+[[company]]
+name = "IBM"
+url = "https://www.ibm.com/careers"
+ats = "IBM"
+[[company]]
+name = "Microsoft"
+url = "https://jobs.careers.microsoft.com/global/en/search"
+ats = "Microsoft"
+[[company]]
+name = "Google"
+url = "https://www.google.com/about/careers/"
+ats = "Google"
+[[company]]
+name = "Amazon"
+url = "https://www.amazon.jobs/"
+ats = "Amazon"
+[[company]]
+name = "Adobe"
+url = "https://careers.adobe.com/"
+ats = "Workday"
+[[company]]
+name = "Oracle"
+url = "https://www.oracle.com/careers/"
+ats = "Custom"
+[[company]]
+name = "Zoho"
+url = "https://www.zoho.com/careers/"
+ats = "Zoho"
+[[company]]
+name = "Freshworks"
+url = "https://www.freshworks.com/company/careers/"
+ats = "SmartRecruiters"
+[[company]]
+name = "Flipkart"
+url = "https://www.flipkartcareers.com/"
+ats = "Flipkart"
+[[company]]
+name = "PhonePe"
+url = "https://www.phonepe.com/careers/"
+ats = "SmartRecruiters"
+[[company]]
+name = "Razorpay"
+url = "https://razorpay.com/jobs/"
+ats = "Greenhouse"
+[[company]]
+name = "Meesho"
+url = "https://www.meesho.io/jobs"
+ats = "Lever"
+[[company]]
+name = "Swiggy"
+url = "https://careers.swiggy.in/explore-jobs"
+ats = "SmartRecruiters"
+[[company]]
+name = "Postman"
+url = "https://www.postman.com/company/careers/"
+ats = "Greenhouse"
+[[company]]
+name = "BrowserStack"
+url = "https://www.browserstack.com/careers"
+ats = "Workday"
+[[company]]
+name = "NVIDIA"
+url = "https://www.nvidia.com/en-us/about-nvidia/careers/"
+ats = "Workday"
+[[company]]
+name = "Salesforce"
+url = "https://careers.salesforce.com/"
+ats = "Workday"
+[[company]]
+name = "OpenAI"
+url = "https://openai.com/careers/"
+ats = "Ashby"
+[[company]]
+name = "Databricks"
+url = "https://www.databricks.com/company/careers"
+ats = "Custom"
+[[company]]
+name = "Deloitte"
+url = "https://www.deloitte.com/global/en/careers.html"
+ats = "Custom"
+[[company]]
+name = "Cisco"
+url = "https://careers.cisco.com/global/en"
+ats = "Workday"
+[[company]]
+name = "HP"
+url = "https://jobs.hp.com/"
+ats = "HP"
+[[company]]
+name = "UST Global"
+url = "https://www.ust.com/en/careers"
+ats = "Custom"

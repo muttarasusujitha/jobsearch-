@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tomllib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -399,6 +400,79 @@ with tabs[5]:
             "url": st.column_config.LinkColumn("Link", display_text="Open ↗", width="small"),
         },
     )
+    with st.expander("Company career pages and feed connection status", expanded=False):
+        career_file = ROOT / "config" / "career_pages.toml"
+        career_rows = tomllib.loads(career_file.read_text(encoding="utf-8")).get("company", []) if career_file.exists() else []
+        configured = {"amazon": set(), "ashby": set(), "flipkart": set(), "google": set(), "greenhouse": set(), "hp": set(), "ibm": set(), "lever": set(), "microsoft": set(),
+                      "smartrecruiters": set(), "successfactors": set(), "tcs": set(), "workday": set(), "zoho": set(), "career_sites": set()}
+        if settings:
+            for item in settings.platform("workday").get("sites", []):
+                if isinstance(item, dict):
+                    configured["workday"].add(str(item.get("company", "")).casefold())
+            for item in settings.platform("successfactors").get("sites", []):
+                if isinstance(item, dict):
+                    configured["successfactors"].add(str(item.get("company", "")).casefold())
+            for ats in ("ashby", "greenhouse", "lever", "smartrecruiters"):
+                key = "companies" if ats != "greenhouse" else "boards"
+                configured[ats].update(
+                    str(item.get("slug", "") if isinstance(item, dict) else item).casefold()
+                    for item in settings.platform(ats).get(key, [])
+                )
+            configured["zoho"].update(
+                str(item.get("company", "")).casefold()
+                for item in settings.platform("zoho").get("sites", [])
+                if isinstance(item, dict)
+            )
+            configured["flipkart"].update(
+                str(item.get("company", "")).casefold()
+                for item in settings.platform("flipkart").get("sites", [])
+                if isinstance(item, dict)
+            )
+            configured["amazon"].add("amazon")
+            if settings.enabled_platforms and "ibm" in settings.enabled_platforms:
+                configured["ibm"].add("ibm")
+            if settings.enabled_platforms and "microsoft" in settings.enabled_platforms:
+                configured["microsoft"].add("microsoft")
+            if settings.enabled_platforms and "tcs" in settings.enabled_platforms:
+                configured["tcs"].add("tcs")
+            if settings.enabled_platforms and "hp" in settings.enabled_platforms:
+                configured["hp"].add("hp")
+            if settings.enabled_platforms and "google" in settings.enabled_platforms:
+                configured["google"].add("google")
+            configured["career_sites"].update(
+                str(item.get("company", "")).casefold()
+                for item in settings.platform("career_sites").get("sites", [])
+                if isinstance(item, dict)
+            )
+        linkedin_link_search = bool(
+            settings
+            and "linkedin" in settings.enabled_platforms
+            and not settings.platform("linkedin").get("easy_apply_only", True)
+        )
+        aliases = {"phonepe": "phonepelimited"}
+        for row in career_rows:
+            ats = str(row.get("ats", "")).casefold()
+            name_key = str(row.get("name", "")).casefold()
+            if name_key in configured["career_sites"] or name_key in configured["google"] or name_key in configured["flipkart"] or name_key in configured["tcs"]:
+                row["feed_status"] = "Browser connector configured"
+            elif aliases.get(name_key, name_key) in configured.get(ats, set()):
+                row["feed_status"] = "Configured direct feed"
+            elif linkedin_link_search:
+                row["feed_status"] = "LinkedIn search + career link"
+            else:
+                row["feed_status"] = "Career link only"
+        career_df = pd.DataFrame(career_rows)
+        configured_count = int((career_df["feed_status"] == "Configured direct feed").sum()) if not career_df.empty else 0
+        browser_count = int((career_df["feed_status"] == "Browser connector configured").sum()) if not career_df.empty else 0
+        linked_count = int((career_df["feed_status"] == "LinkedIn search + career link").sum()) if not career_df.empty else 0
+        st.caption(f"{configured_count} direct feeds and {browser_count} browser-based connectors are configured. Some heavily scripted portals may still expose incomplete listings; these applications need manual review. {linked_count} additional pages rely on LinkedIn results.")
+        st.dataframe(
+            career_df[["name", "ats", "feed_status", "url"]], hide_index=True, use_container_width=True,
+            column_config={
+                "name": "Company", "ats": "Careers system", "feed_status": "Job feed",
+                "url": st.column_config.LinkColumn("Official career page", display_text="Open ↗"),
+            },
+        )
 
 # ------------------------------------------------------------------ startups
 with tabs[6]:
@@ -433,6 +507,7 @@ with tabs[6]:
             "greenhouse": "https://job-boards.greenhouse.io/{}",
             "lever": "https://jobs.lever.co/{}",
             "ashby": "https://jobs.ashbyhq.com/{}",
+            "smartrecruiters": "https://careers.smartrecruiters.com/{}",
         }
         view = view.assign(
             board=[board_url[a].format(s) if isinstance(a, str) and a in board_url else None for a, s in zip(view["ats"], view["slug"], strict=True)],

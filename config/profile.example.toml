@@ -38,7 +38,9 @@ exclude_companies = []
 preferred_companies = [
   "Google", "Microsoft", "Amazon", "Cisco", "Adobe", "IBM", "SAP", "Infosys", "Wipro",
   "Tata Consultancy", "TCS", "Accenture", "Oracle", "Dell", "Intel", "Intuit",
-  "Capgemini", "Cognizant", "Deloitte", "Salesforce",
+  "Capgemini", "Cognizant", "Deloitte", "Salesforce", "Tech Mahindra", "LTIMindtree",
+  "NTT DATA", "Zoho", "Freshworks", "Flipkart", "PhonePe", "Razorpay", "Meesho", "Swiggy",
+  "Postman", "BrowserStack", "NVIDIA", "OpenAI", "Databricks", "HP", "UST Global",
 ]
 # true = skip jobs whose location doesn't match. false = just score them lower.
 strict_location = false
@@ -103,7 +105,7 @@ Thanks for your time,
 {first_name} {last_name}"""
 
 [platforms]
-enabled = ["greenhouse", "lever", "ashby", "workday", "successfactors", "amazon", "linkedin", "naukri", "wellfound"]
+enabled = ["greenhouse", "lever", "ashby", "workday", "successfactors", "smartrecruiters", "ibm", "microsoft", "hp", "tcs", "zoho", "google", "flipkart", "career_sites", "amazon", "linkedin", "naukri", "wellfound"]
 
 # Company career sites. To find which system a company uses, open its careers page,
 # click any job's Apply button and look at the address bar:
@@ -119,6 +121,11 @@ enabled = ["greenhouse", "lever", "ashby", "workday", "successfactors", "amazon"
 sites = [
   { url = "https://accenture.wd103.myworkdayjobs.com/AccentureCareers", company = "Accenture" },
   { url = "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site", company = "Salesforce" },
+  { url = "https://nttlimited.wd3.myworkdayjobs.com/NTT_Careers", company = "NTT DATA" },
+  { url = "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite", company = "NVIDIA" },
+  { url = "https://browserstack.wd3.myworkdayjobs.com/External", company = "BrowserStack" },
+  { url = "https://cisco.wd5.myworkdayjobs.com/Cisco_Careers", company = "Cisco" },
+  { url = "https://collaborative.wd1.myworkdayjobs.com/allopenings", company = "Cognizant" },
   { url = "https://adobe.wd5.myworkdayjobs.com/external_experienced", company = "Adobe" },
   { url = "https://dell.wd1.myworkdayjobs.com/External", company = "Dell Technologies" },
   # Intel's host (intel.wd1) is confirmed; the site name "External" is a guess.
@@ -131,16 +138,73 @@ max_pages = 3
 max_details_per_site = 60
 
 [platforms.successfactors]
-# Base URL of the company's careers site. Each site needs its own account:
-# run `python -m jobagent login successfactors` once.
+# Public job listings are discovered without signing in. A candidate account may
+# be needed when applying; sign in during the application flow or run
+# `python -m jobagent login successfactors` to save a session ahead of time.
 sites = [
   { url = "https://jobs.sap.com", company = "SAP" },
   { url = "https://careers.wipro.com", company = "Wipro" },
   { url = "https://careers.hcltech.com", company = "HCLTech" },
+  { url = "https://careers.capgemini.com", company = "Capgemini" },
   { url = "https://careers.ey.com", company = "EY" },
 ]
 max_pages = 2
 max_details_per_site = 40
+
+[platforms.smartrecruiters]
+# Company identifiers from careers.smartrecruiters.com/<company>.
+companies = ["Freshworks", "PHONEPELIMITED", "SWIGGY"]
+max_pages = 5
+page_size = 100
+max_details_per_company = 40
+
+[platforms.ibm]
+# IBM's public careers search feed. Applications open on IBM Careers for review.
+max_pages = 1
+
+[platforms.microsoft]
+# Public Microsoft Careers search feed; matched jobs open on Microsoft Careers.
+max_pages = 2
+
+[platforms.tcs]
+# iBegin search uses the public TCS careers page; job applications need manual review.
+max_pages = 3
+
+[platforms.hp]
+# HP's public careers search feed.
+max_pages = 2
+
+[platforms.zoho]
+# Public Zoho Recruit career boards (India and APAC).
+sites = [
+  { url = "https://careers.zohocorp.com/recruit/v2/public/Job_Openings?pagename=Careers&source=CareerSite&extra_fields=%5B%22Remote_Job%22%2C%22Job_Description%22%5D", company = "Zoho" },
+  { url = "https://zohoapac.zohorecruit.in/recruit/v2/public/Job_Openings?pagename=Careers&source=CareerSite&extra_fields=%5B%22Remote_Job%22%2C%22Job_Description%22%5D", company = "Zoho" },
+]
+
+[platforms.google]
+# Search the public Google Careers results for saved keywords and locations.
+max_jobs_per_search = 30
+
+[platforms.flipkart]
+# Public Flipkart TurboHire career page.
+sites = [
+  { company = "Flipkart", org_id = "4d757ba0-3d57-448a-b82c-238ed87ac90f" },
+]
+
+[platforms.career_sites]
+# Public official career portals without one of the supported ATS feeds.
+# Jobs are scanned in a browser; applications always need human review.
+sites = [
+  { url = "https://digitalcareers.infosys.com/infosys/global-careers", company = "Infosys", keyword_param = "keyword", max_jobs = 25, wait_ms = 1800 },
+  { url = "https://careers.techmahindra.com/Currentopportunity.aspx", company = "Tech Mahindra" },
+  { url = "https://www.ltimindtree.com/careers/", company = "LTIMindtree" },
+  { url = "https://careers.oracle.com/en/sites/jobsearch/jobs", company = "Oracle" },
+  { url = "https://www.databricks.com/company/careers/open-positions", company = "Databricks", max_jobs = 25 },
+  { url = "https://southasiacareers.deloitte.com/go/Deloitte-India/718244/", company = "Deloitte" },
+  { url = "https://www.ust.com/en/careers", company = "UST Global" },
+]
+max_jobs_per_site = 8
+navigation_timeout_ms = 25000
 
 [platforms.amazon]
 # Finds and matches Amazon jobs automatically; you apply by hand (link shown in
@@ -149,7 +213,7 @@ max_pages = 2
 
 [platforms.ashby]
 # Names from URLs like https://jobs.ashbyhq.com/<name>
-companies = []
+companies = ["openai"]
 
 [platforms.greenhouse]
 # Board tokens from URLs like https://job-boards.greenhouse.io/<token>
@@ -163,7 +227,7 @@ companies = ["cred", "meesho"]
 # true = only Easy Apply jobs (applied automatically).
 # false = also find jobs that apply on the company's own site (Google, Microsoft, IBM,
 # TCS, Infosys...). Those go to "Needs attention" with the link so you can apply by hand.
-easy_apply_only = true
+easy_apply_only = false
 # r86400 = past 24 hours, r604800 = past week
 posted_within = "r604800"
 max_pages = 2

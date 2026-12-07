@@ -6,7 +6,7 @@ A Python tool that finds jobs, applies to them for you, and tracks what happens 
 
 | Agent | What it does |
 |---|---|
-| Discovery | Collects openings from LinkedIn, Naukri, Wellfound, Amazon, and company career pages on Greenhouse, Lever, Ashby, Workday (Accenture, Salesforce, Adobe, Dell, Intel) and SuccessFactors (SAP, Wipro, HCLTech, EY) |
+| Discovery | Collects openings from LinkedIn, Naukri, Wellfound, Amazon, and company career pages on Greenhouse, Lever, Ashby, Workday (Accenture, Salesforce, Adobe, Dell, Intel) and public SuccessFactors listings (SAP, Wipro, HCLTech, EY) |
 | Matcher | Scores each job 0–100 on title, skills, location and experience, and skips bad fits |
 | Applier | Fills and submits applications: LinkedIn Easy Apply, the Naukri apply button and chatbot, Wellfound, Greenhouse/Lever/Ashby forms, and the multi-page Workday flow |
 | Tracker | Reads your inbox over IMAP and moves each application through Applied → Viewed → Shortlisted → Interview → Offer / Rejected |
@@ -60,9 +60,9 @@ python -m jobagent dashboard
 
 To see the dashboard before setting anything up, run `python -m jobagent demo`. It fills a separate `data-demo/` folder with sample jobs and opens the dashboard on it. Your real data isn't touched, and the agent buttons are disabled in demo mode.
 
-Greenhouse, Lever and Ashby don't need a login. Add the company board names to the config. For example, `https://job-boards.greenhouse.io/razorpay` has the token `razorpay`.
+Greenhouse, Lever, Ashby and SuccessFactors discovery don't need a login. Add the company board names to the config. For example, `https://job-boards.greenhouse.io/razorpay` has the token `razorpay`.
 
-Workday sites (Accenture and other MNCs) need a separate candidate account for each company. Add the company's job-list URL under `[platforms.workday] sites`, then run `python -m jobagent login workday`. It opens each site so you can create an account or sign in once. To find which system a company uses, click Apply on one of its jobs and look at the address bar. The config file lists the URL patterns.
+Workday sites (Accenture and other MNCs) need a separate candidate account for each company. Add the company's job-list URL under `[platforms.workday] sites`, then run `python -m jobagent login workday`. It opens each site so you can create an account or sign in once. SuccessFactors listings are discovered publicly; you only need an account to apply. You can sign in during the application flow or run `python -m jobagent login successfactors` to save a session ahead of time. To find which system a company uses, click Apply on one of its jobs and look at the address bar. The config file lists the URL patterns.
 
 For Gmail tracking, turn on 2-step verification, create an [App Password](https://myaccount.google.com/apppasswords), and put it in `JOBAGENT_EMAIL_PASSWORD`. Your password is never written to a file.
 

@@ -7,10 +7,11 @@ Where company names come from:
      Bangalore or Hyderabad. Every new company seen there is checked too, so the list grows
      on its own.
 
-For each name, the finder tries likely board names on Greenhouse, Lever and Ashby (their
-public job APIs) and keeps a board only if it really looks like that company: it must have
-open jobs, and at least one must be in India (or, for Greenhouse, the board's display name
-must match). Results, including "no board found", are cached for 14 days.
+For each name, the finder tries likely board names on Greenhouse, Lever, Ashby, and
+SmartRecruiters (their public job APIs) and keeps a board only if it really looks like
+that company: it must have open jobs, and at least one must be in India (or, for
+Greenhouse, the board's display name must match). Results, including "no board found",
+are cached for 14 days.
 """
 
 from __future__ import annotations
@@ -120,10 +121,24 @@ def _probe_ashby(slug: str, fetch: Callable[[str], Any]) -> Probe | None:
     return Probe("ashby", slug, slug, len(jobs), india, city)
 
 
+def _probe_smartrecruiters(slug: str, fetch: Callable[[str], Any]) -> Probe | None:
+    data = fetch(f"https://api.smartrecruiters.com/v1/companies/{slug}/postings?limit=100&offset=0")
+    jobs = data.get("content", []) if isinstance(data, dict) else []
+    locs = []
+    for job in jobs:
+        location = job.get("location") or {}
+        locs.append(" ".join(str(location.get(k, "")) for k in ("city", "region", "country", "countryCode")))
+    india, city = _count_locations(locs)
+    company = data.get("company") or {}
+    display_name = company.get("name") or slug
+    return Probe("smartrecruiters", slug, display_name, int(data.get("totalFound", len(jobs)) or len(jobs)), india, city)
+
+
 PROBES: dict[str, Callable[[str, Callable[[str], Any]], Probe | None]] = {
     "greenhouse": _probe_greenhouse,
     "lever": _probe_lever,
     "ashby": _probe_ashby,
+    "smartrecruiters": _probe_smartrecruiters,
 }
 
 
@@ -139,7 +154,7 @@ def accept(name: str, probe: Probe) -> bool:
         return False
     if probe.local_jobs > 0:
         return True
-    return probe.ats == "greenhouse" and _name_similarity(name, probe.display_name) >= 0.85
+    return probe.ats in ("greenhouse", "smartrecruiters") and _name_similarity(name, probe.display_name) >= 0.85
 
 
 def find_board(
@@ -186,7 +201,7 @@ def find_startups(
             continue
         done.add(key)
         slugs = [entry["slug"]] if entry.get("slug") else []
-        order = [entry["ats"]] if entry.get("ats") in PROBES else ["greenhouse", "lever", "ashby"]
+        order = [entry["ats"]] if entry.get("ats") in PROBES else ["greenhouse", "lever", "ashby", "smartrecruiters"]
         probe = find_board(entry["name"], slugs, order, fetch=fetch, pause=pause)
         record = {
             "name": entry["name"],
@@ -207,7 +222,7 @@ def find_startups(
 
 def merge_registry(settings: Settings, companies: Iterable[dict[str, Any]]) -> int:
     """Add boards found by the finder to the Greenhouse/Lever/Ashby lists in the settings."""
-    keys = {"greenhouse": "boards", "lever": "companies", "ashby": "companies"}
+    keys = {"greenhouse": "boards", "lever": "companies", "ashby": "companies", "smartrecruiters": "companies"}
     platforms = settings.raw.setdefault("platforms", {})
     enabled = platforms.setdefault("enabled", [])
     added = 0

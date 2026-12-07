@@ -41,6 +41,8 @@ PLATFORM_META: dict[str, tuple[str, str]] = {
     "ashby": ("Ashby", "#5B4FE9"),
     "workday": ("Workday", "#F38B00"),
     "successfactors": ("SuccessFactors", "#0070F2"),
+    "smartrecruiters": ("SmartRecruiters", "#13A3D8"),
+    "career_sites": ("Company career pages", "#0F766E"),
     "amazon": ("Amazon", "#FF9900"),
 }
 
